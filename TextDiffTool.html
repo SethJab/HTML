@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Text diff</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --bg2: #f5f5f3;
+    --bg3: #eeecea;
+    --text: #1a1a18;
+    --text2: #6b6b67;
+    --text3: #9b9b97;
+    --border: rgba(0,0,0,0.12);
+    --border2: rgba(0,0,0,0.22);
+    --add-bg: #eaf3de;
+    --add-text: #3b6d11;
+    --del-bg: #fcebeb;
+    --del-text: #a32d2d;
+    --info-bg: #e6f1fb;
+    --info-text: #185fa5;
+    --info-border: rgba(24,95,165,0.3);
+    --radius: 8px;
+    --radius-lg: 12px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e1c;
+      --bg2: #2a2a28;
+      --bg3: #333331;
+      --text: #f0ede8;
+      --text2: #a0a09a;
+      --text3: #6b6b67;
+      --border: rgba(255,255,255,0.1);
+      --border2: rgba(255,255,255,0.2);
+      --add-bg: #173404;
+      --add-text: #c0dd97;
+      --del-bg: #501313;
+      --del-text: #f09595;
+      --info-bg: #042c53;
+      --info-text: #85b7eb;
+      --info-border: rgba(133,183,235,0.3);
+    }
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg2);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+
+  .container { max-width: 900px; margin: 0 auto; }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 500;
+    margin-bottom: 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  h1 svg { opacity: .6; }
+
+  .inputs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+
+  @media (max-width: 600px) { .inputs { grid-template-columns: 1fr; } }
+
+  .pane-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    margin-bottom: 6px;
+  }
+
+  textarea {
+    width: 100%;
+    height: 200px;
+    resize: vertical;
+    font-family: "SF Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+    font-size: 13px;
+    padding: 10px 12px;
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    outline: none;
+    transition: border-color .15s;
+  }
+
+  textarea:focus { border-color: var(--border2); }
+
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    border: 0.5px solid var(--border2);
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    transition: background .12s, transform .08s;
+  }
+
+  button:hover { background: var(--bg3); }
+  button:active { transform: scale(0.98); }
+
+  .btn-primary {
+    background: var(--info-bg);
+    color: var(--info-text);
+    border-color: var(--info-border);
+  }
+
+  .btn-primary:hover { opacity: .88; background: var(--info-bg); }
+
+  .spacer { flex: 1; }
+
+  .mode-group {
+    display: none;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .mode-group.visible { display: flex; }
+
+  .mode-label { font-size: 12px; color: var(--text3); }
+
+  .mode-btn {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-color: var(--border);
+    color: var(--text2);
+  }
+
+  .mode-btn.active {
+    background: var(--bg);
+    color: var(--text);
+    border-color: var(--border2);
+  }
+
+  .stats {
+    display: none;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .stats.visible { display: grid; }
+
+  .stat {
+    background: var(--bg);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    text-align: center;
+  }
+
+  .stat-n { font-size: 20px; font-weight: 500; }
+  .stat-l { font-size: 12px; color: var(--text2); margin-top: 2px; }
+
+  .diff-block {
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  .diff-line {
+    font-family: "SF Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.7;
+    padding: 1px 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .diff-add  { background: var(--add-bg); color: var(--add-text); }
+  .diff-del  { background: var(--del-bg); color: var(--del-text); }
+  .diff-eq   { color: var(--text2); }
+  .diff-skip { color: var(--text3); font-style: italic; font-size: 12px; padding: 3px 12px; }
+
+  .word-add { background: var(--add-bg); color: var(--add-text); border-radius: 3px; padding: 0 2px; }
+  .word-del { background: var(--del-bg); color: var(--del-text); border-radius: 3px; padding: 0 2px; text-decoration: line-through; }
+
+  .word-section-label {
+    font-size: 12px;
+    color: var(--text3);
+    padding: 6px 12px 4px;
+    border-top: 0.5px solid var(--border);
+  }
+
+  #output:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h8M4 17h12"/></svg>
+    Text diff
+  </h1>
+
+  <div class="inputs">
+    <div>
+      <div class="pane-label">Original</div>
+      <textarea id="orig" placeholder="Paste original text here…" spellcheck="false"></textarea>
+    </div>
+    <div>
+      <div class="pane-label">Revised</div>
+      <textarea id="rev" placeholder="Paste revised text here…" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button class="btn-primary" onclick="runDiff()">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H3M15 12H3M17 18H3M21 12l-6 6 6-6"/></svg>
+      Compare
+    </button>
+    <button onclick="clearAll()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+      Clear
+    </button>
+    <div class="spacer"></div>
+    <div class="mode-group" id="mode-group">
+      <span class="mode-label">View:</span>
+      <button class="mode-btn active" id="btn-line" onclick="setMode('line')">Line</button>
+      <button class="mode-btn" id="btn-word" onclick="setMode('word')">Inline word</button>
+      <button class="mode-btn" id="btn-unified" onclick="setMode('unified')">Unified</button>
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+  <div id="output"></div>
+</div>
+
+<script>
+let currentMode = 'line';
+let lastDiff = null;
+
+function lcs(a, b) {
+  const m = a.length, n = b.length;
+  const dp = Array.from({length: m+1}, () => new Int32Array(n+1));
+  for (let i = 1; i <= m; i++)
+    for (let j = 1; j <= n; j++)
+      dp[i][j] = a[i-1] === b[j-1] ? dp[i-1][j-1]+1 : Math.max(dp[i-1][j], dp[i][j-1]);
+  const ops = [];
+  let i = m, j = n;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && a[i-1] === b[j-1]) { ops.push({t:'eq', v:a[i-1]}); i--; j--; }
+    else if (j > 0 && (i === 0 || dp[i][j-1] >= dp[i-1][j])) { ops.push({t:'add', v:b[j-1]}); j--; }
+    else { ops.push({t:'del', v:a[i-1]}); i--; }
+  }
+  return ops.reverse();
+}
+
+function esc(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function runDiff() {
+  const orig = document.getElementById('orig').value;
+  const rev  = document.getElementById('rev').value;
+  const ops  = lcs(orig.split('\n'), rev.split('\n'));
+  lastDiff = {orig, rev, ops};
+  document.getElementById('mode-group').classList.add('visible');
+  showStats(ops);
+  render();
+}
+
+function showStats(ops) {
+  const added     = ops.filter(o => o.t === 'add').length;
+  const removed   = ops.filter(o => o.t === 'del').length;
+  const unchanged = ops.filter(o => o.t === 'eq').length;
+  const total     = added + removed + unchanged;
+  const pct       = total === 0 ? 100 : Math.round(100 * unchanged / total);
+  const el = document.getElementById('stats');
+  el.classList.add('visible');
+  el.innerHTML = `
+    <div class="stat"><div class="stat-n" style="color:var(--add-text)">+${added}</div><div class="stat-l">Lines added</div></div>
+    <div class="stat"><div class="stat-n" style="color:var(--del-text)">-${removed}</div><div class="stat-l">Lines removed</div></div>
+    <div class="stat"><div class="stat-n">${unchanged}</div><div class="stat-l">Unchanged</div></div>
+    <div class="stat"><div class="stat-n">${pct}%</div><div class="stat-l">Similarity</div></div>
+  `;
+}
+
+function setMode(m) {
+  currentMode = m;
+  ['line','word','unified'].forEach(k => {
+    document.getElementById('btn-'+k).classList.toggle('active', k === m);
+  });
+  render();
+}
+
+function render() {
+  if (!lastDiff) return;
+  const {orig, rev, ops} = lastDiff;
+  const out = document.getElementById('output');
+  if (currentMode === 'line')     out.innerHTML = renderLine(ops);
+  else if (currentMode === 'word') out.innerHTML = renderWord(orig, rev, ops);
+  else                             out.innerHTML = renderUnified(ops);
+}
+
+function renderLine(ops) {
+  const CONTEXT = 3;
+  const show = new Set();
+  ops.forEach((op, i) => {
+    if (op.t !== 'eq')
+      for (let k = Math.max(0, i-CONTEXT); k <= Math.min(ops.length-1, i+CONTEXT); k++)
+        show.add(k);
+  });
+  let html = '<div class="diff-block">', skipped = false;
+  ops.forEach((op, i) => {
+    if (!show.has(i)) {
+      if (!skipped) { html += '<div class="diff-line diff-skip">···</div>'; skipped = true; }
+      return;
+    }
+    skipped = false;
+    const cls = op.t==='add' ? 'diff-add' : op.t==='del' ? 'diff-del' : 'diff-eq';
+    const pfx = op.t==='add' ? '+ ' : op.t==='del' ? '- ' : '  ';
+    html += `<div class="diff-line ${cls}">${esc(pfx + op.v)}</div>`;
+  });
+  return html + '</div>';
+}
+
+function renderWord(orig, rev, lineOps) {
+  let html = '<div class="diff-block">';
+  lineOps.forEach(op => {
+    const cls = op.t==='add' ? 'diff-add' : op.t==='del' ? 'diff-del' : 'diff-eq';
+    const pfx = op.t==='add' ? '+ ' : op.t==='del' ? '- ' : '  ';
+    html += `<div class="diff-line ${cls}">${esc(pfx + op.v)}</div>`;
+  });
+  const dels = lineOps.filter(o => o.t === 'del').map(o => o.v);
+  const adds = lineOps.filter(o => o.t === 'add').map(o => o.v);
+  if (dels.length && adds.length && dels.length === adds.length) {
+    html += '<div class="word-section-label">Word-level changes:</div>';
+    dels.forEach((dl, idx) => {
+      const wops = lcs(dl.split(/(\s+)/), adds[idx].split(/(\s+)/));
+      let line = '';
+      wops.forEach(w => {
+        if (w.t === 'eq')  line += esc(w.v);
+        else if (w.t === 'add') line += `<span class="word-add">${esc(w.v)}</span>`;
+        else                    line += `<span class="word-del">${esc(w.v)}</span>`;
+      });
+      html += `<div class="diff-line" style="color:var(--text)">${line}</div>`;
+    });
+  }
+  return html + '</div>';
+}
+
+function renderUnified(ops) {
+  let html = '<div class="diff-block">';
+  let la = 1, lb = 1;
+  ops.forEach(op => {
+    const cls = op.t==='add' ? 'diff-add' : op.t==='del' ? 'diff-del' : 'diff-eq';
+    const pfx = op.t==='add' ? '+' : op.t==='del' ? '-' : ' ';
+    const na = op.t==='add' ? '   ' : String(la).padStart(3);
+    const nb = op.t==='del' ? '   ' : String(lb).padStart(3);
+    html += `<div class="diff-line ${cls}"><span style="opacity:.4;user-select:none;font-size:11px">${na} ${nb} ${pfx} </span>${esc(op.v)}</div>`;
+    if (op.t !== 'add') la++;
+    if (op.t !== 'del') lb++;
+  });
+  return html + '</div>';
+}
+
+function clearAll() {
+  document.getElementById('orig').value = '';
+  document.getElementById('rev').value  = '';
+  document.getElementById('output').innerHTML = '';
+  document.getElementById('stats').classList.remove('visible');
+  document.getElementById('mode-group').classList.remove('visible');
+  lastDiff = null;
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') runDiff();
+});
+</script>
+</body>
+</html>
